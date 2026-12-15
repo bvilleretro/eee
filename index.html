@@ -1,0 +1,1507 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CardVault">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="icon.png">
+<title>CardVault</title>
+<style>
+:root{--bg:#0b0d12;--panel:#161a23;--line:#2a3040;--text:#f2f4f8;--dim:#8d96aa;--accent:#ffcb05;--up:#4ade80;--down:#f87171}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0 auto;max-width:600px;background:var(--bg);color:var(--text);font:16px -apple-system,system-ui,sans-serif;
+  padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 90px)}
+h1{font-size:28px;margin:4px 0 12px}
+button,input,select,.btn{font:inherit;font-size:16px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 14px;max-width:100%}
+.btn,button{display:inline-block;cursor:pointer;text-align:center}
+.primary{background:var(--accent);border-color:var(--accent);color:#111;font-weight:700}
+.wide{display:block;width:100%;margin:8px 0}
+.row{display:flex;gap:8px;margin:8px 0;align-items:center}
+.row>*{flex:1;min-width:0}
+.hero{background:linear-gradient(135deg,#27315a,#161a23);border-radius:20px;padding:18px}
+.hero b{display:block;font-size:36px}
+.dim{color:var(--dim);font-size:13px}
+.up{color:var(--up)}.down{color:var(--down)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0}
+.chips button{white-space:nowrap;border-radius:99px}
+.chips .on{background:var(--accent);color:#111;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:10px 0}
+.tile{background:var(--panel);border-radius:12px;padding:6px;font-size:12px;overflow:hidden}
+.tile img,.art{width:100%;aspect-ratio:63/88;border-radius:7px;background:var(--line);display:block}
+.tile b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#12151ddd;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);padding:6px 6px calc(env(safe-area-inset-bottom) + 6px)}
+nav button{flex:1;background:none;border:0;color:var(--dim);font-size:12px;padding:6px}
+nav span{display:block;font-size:22px}
+nav .on{color:var(--accent)}
+canvas{width:100%;border-radius:12px;display:block}
+#pad{touch-action:none}
+.crops{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.score{font-size:44px;font-weight:800;color:var(--accent)}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:20px;width:min(94vw,420px);max-height:85vh;padding:16px}
+dialog::backdrop{background:#000a}
+</style>
+
+<section id="tab-home">
+  <h1>CardVault</h1>
+  <div class="hero"><span class="dim" id="colName"></span><b id="value"></b><span id="gain"></span></div>
+  <div class="chips" id="chips"></div>
+  <div class="row"><select id="sort"><option value="new">Newest</option><option value="value">Most valuable</option><option value="name">Name</option></select>
+    <button id="refresh">↻ Prices</button></div>
+  <div class="grid" id="items"></div>
+</section>
+
+<section id="tab-add" hidden>
+  <h1>Add a card</h1>
+  <label class="btn primary wide">📷 Scan a card<input type="file" accept="image/*" data-mode="scan" hidden></label>
+  <div class="row"><input id="name" placeholder="Card name"><input id="num" placeholder="4/102"></div>
+  <button class="wide" id="find">Search</button>
+  <div class="grid" id="results"></div>
+</section>
+
+<section id="tab-grade" hidden>
+  <h1>Pre-grade</h1>
+  <p class="dim">Lay the card flat on a dark surface in bright, even light. Shoot straight down, no sleeve.</p>
+  <div class="row"><label class="btn primary">Front photo<input type="file" accept="image/*" data-mode="front" hidden></label>
+    <label class="btn">Back photo<input type="file" accept="image/*" data-mode="back" hidden></label></div>
+  <div id="report"></div>
+</section>
+
+<section id="tab-more" hidden>
+  <h1>Settings</h1>
+  <button class="wide" id="newcol">New collection</button>
+  <button class="wide" id="rencol">Rename current collection</button>
+  <button class="wide" id="delcol">Delete current collection</button>
+  <button class="wide" id="csv">Export current collection (CSV)</button>
+  <button class="wide" id="backup">Back up everything</button>
+  <label class="btn wide">Restore a backup<input type="file" id="restore" accept=".json,application/json" hidden></label>
+  <p class="dim">Your cards are stored only on this device. Back up now and then. Prices come from TCGdex (TCGplayer, USD).</p>
+</section>
+
+<section id="tab-frame" hidden>
+  <h1 id="frameTitle"></h1>
+  <p class="dim" id="frameHelp"></p>
+  <canvas id="pad"></canvas>
+  <div class="row" id="nudge"><button data-d="-1">◀ / ▲</button><button data-d="1">▼ / ▶</button></div>
+  <button class="wide primary" id="next"></button>
+  <button class="wide" id="skip">Full art: no border to measure</button>
+  <button class="wide" id="cancel">Cancel</button>
+</section>
+
+<p class="dim" id="status"></p>
+<dialog id="sheet"></dialog>
+<nav>
+  <button data-tab="home"><span>🗂</span>Collection</button>
+  <button data-tab="add"><span>➕</span>Add</button>
+  <button data-tab="grade"><span>🔍</span>Grade</button>
+  <button data-tab="more"><span>⚙️</span>Settings</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const API = 'https://api.tcgdex.net/v2/en';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const money = v => v == null ? '—' : '$' + Number(v).toFixed(2);
+const say = t => $('status').textContent = t;
+const today = () => new Date().toISOString().slice(0, 10);
+
+let db = {cols:[{id:1, name:'My Collection'}], items:[], cards:{}};
+try { db = JSON.parse(localStorage.getItem('cardvault')) || db; } catch (e) { say('Saved data could not be read'); }
+let current = db.cols[0]?.id;
+function save() {
+  try { localStorage.setItem('cardvault', JSON.stringify(db)); }
+  catch (e) { alert('Could not save. Storage is full or blocked.'); }
+}
+
+async function get(path) {
+  const r = await fetch(API + path);
+  if (!r.ok) throw new Error('Price service returned ' + r.status);
+  return r.json();
+}
+let setMap;
+async function sets() {
+  if (!setMap) setMap = Object.fromEntries((await get('/sets')).map(s => [s.id, s]));
+  return setMap;
+}
+async function brief(c) {
+  const s = (await sets())[c.id.slice(0, c.id.lastIndexOf('-'))] || {};
+  return {id:c.id, name:c.name, number:c.localId || '', set:c.set?.name || s.name || '',
+          total:s.cardCount?.official, image:c.image ? c.image + '/low.webp' : ''};
+}
+async function card(id) {
+  const d = await get('/cards/' + encodeURIComponent(id));
+  const usd = {};
+  for (const [k, v] of Object.entries(d.pricing?.tcgplayer || {})) {
+    const price = v?.marketPrice || v?.midPrice;
+    if (price) usd[k] = price;
+  }
+  return {...await brief(d), rarity:d.rarity || '', usd, eur:d.pricing?.cardmarket?.trend, day:today()};
+}
+
+function show(tab) {
+  document.querySelectorAll('section').forEach(s => s.hidden = s.id !== 'tab-' + tab);
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  say(''); scrollTo(0, 0);
+  if (tab === 'home') home();
+}
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.tab); };
+
+const price = i => db.cards[i.cardId]?.usd[i.variant];
+const mine = () => db.items.filter(i => i.cid === current);
+function home() {
+  const list = mine(), col = db.cols.find(c => c.id === current);
+  const value = list.reduce((s, i) => s + i.qty * (price(i) || 0), 0);
+  const priced = list.filter(i => i.paid > 0 && price(i) != null);
+  const gain = priced.reduce((s, i) => s + i.qty * (price(i) - i.paid), 0);
+  const n = list.reduce((s, i) => s + i.qty, 0);
+  $('colName').textContent = col ? `${col.name} · ${n} ${n === 1 ? 'card' : 'cards'}` : 'No collection yet';
+  $('value').textContent = money(value);
+  $('gain').className = gain < 0 ? 'down' : 'up';
+  $('gain').textContent = priced.length ? `${gain < 0 ? '▼' : '▲'} ${money(Math.abs(gain))} vs. what you paid` : '';
+  $('chips').innerHTML = db.cols.map(c => `<button data-id="${esc(c.id)}" class="${c.id === current ? 'on' : ''}">${esc(c.name)}</button>`).join('');
+  const by = $('sort').value;
+  list.sort((a, b) => by === 'value' ? (price(b) || 0) - (price(a) || 0)
+    : by === 'name' ? db.cards[a.cardId].name.localeCompare(db.cards[b.cardId].name) : b.id - a.id);
+  $('items').innerHTML = list.map(i => { const c = db.cards[i.cardId]; return `<div class="tile" data-id="${esc(i.id)}">
+    <img src="${esc(c.image)}" alt=""><b>${esc(c.name)}</b>${money(price(i))} × ${Number(i.qty)}
+    ${i.grade ? `<div class="dim">${esc(i.grade)}</div>` : ''}</div>`; }).join('') || '<p class="dim">Tap Add to put your first card here.</p>';
+}
+$('chips').onclick = e => { const id = e.target.dataset.id; if (id) { current = Number(id); home(); } };
+$('sort').onchange = home;
+$('refresh').onclick = async () => {
+  const ids = [...new Set(mine().map(i => i.cardId))];
+  let failed = 0;
+  for (const [n, id] of ids.entries()) {
+    say(`Updating ${n + 1} of ${ids.length}...`);
+    try { db.cards[id] = await card(id); } catch (e) { failed++; }
+  }
+  save(); home(); say(failed ? `${failed} cards could not be updated` : 'Prices updated');
+};
+
+const sold = c => `<a style="color:var(--accent)" target="_blank" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(`${c.name} ${c.number} ${c.set}`)}&LH_Sold=1&LH_Complete=1">eBay sold listings ↗</a>`;
+$('items').onclick = e => {
+  const tile = e.target.closest('.tile');
+  if (!tile) return;
+  const i = db.items.find(x => x.id == tile.dataset.id), c = db.cards[i.cardId];
+  $('sheet').innerHTML = `<h3>${esc(c.name)}</h3><p class="dim">${esc(c.set)} #${esc(c.number)} · ${esc(c.rarity)}<br>
+    ${esc(i.variant)} · ${esc(i.cond)} · paid ${money(i.paid)} each · priced ${esc(c.day)}</p>
+    <p><b>${money(price(i))}</b> each · Cardmarket ${esc(c.eur ?? '—')} EUR</p><p>${sold(c)}</p>
+    <div class="row"><button data-a="-1">−</button><b style="text-align:center">${Number(i.qty)}</b><button data-a="1">+</button></div>
+    <button class="wide" data-a="remove">Remove card</button><button class="wide primary" data-a="close">Done</button>`;
+  $('sheet').onclick = ev => {
+    const a = ev.target.dataset.a;
+    if (!a) return;
+    if (a === 'remove' || (a === '-1' && i.qty === 1)) {
+      if (!confirm('Remove this card?')) return;
+      db.items = db.items.filter(x => x !== i);
+    } else if (a !== 'close') i.qty += Number(a);
+    save(); home(); $('sheet').close();
+  };
+  $('sheet').showModal();
+};
+
+async function search(text, num) {
+  const [n, total] = num.split('/').map(s => s.trim());
+  say('Searching...'); $('results').innerHTML = '';
+  try {
+    const queries = n ? [...new Set([n, n.replace(/^0+/, '') || '0', n.padStart(3, '0')])].map(x => 'localId=eq:' + encodeURIComponent(x))
+      : (text.match(/[A-Za-z']{3,}/g) || []).sort((a, b) => b.length - a.length).slice(0, 3).map(w => 'name=' + encodeURIComponent(w));
+    const found = new Map();
+    for (const q of queries) for (const c of await get('/cards?' + q)) found.set(c.id, c);
+    let list = await Promise.all([...found.values()].map(brief));
+    const same = list.filter(c => c.total === parseInt(total));
+    if (same.length) list = same;
+    const words = text.toLowerCase().match(/[a-z']{3,}/g) || [];
+    const score = c => words.filter(w => c.name.toLowerCase().includes(w)).length;
+    list.sort((a, b) => score(b) - score(a));
+    say(list.length ? 'Tap your card' : 'No match. Check the name or number.');
+    $('results').innerHTML = list.slice(0, 60).map(c => `<div class="tile" data-id="${esc(c.id)}">
+      <img src="${esc(c.image)}" alt=""><b>${esc(c.name)}</b>${esc(c.set)} #${esc(c.number)}</div>`).join('');
+  } catch (e) { say('Search failed: ' + e.message); }
+}
+$('find').onclick = () => search($('name').value, $('num').value);
+
+$('results').onclick = async e => {
+  const tile = e.target.closest('.tile');
+  if (!tile) return;
+  if (!db.cols.length) return say('Make a collection in Settings first');
+  say('Getting price...');
+  let c;
+  try { c = await card(tile.dataset.id); } catch (err) { return say(err.message); }
+  say('');
+  const vars = Object.keys(c.usd).length ? Object.keys(c.usd) : ['normal', 'holo', 'reverse'];
+  $('sheet').onclick = null;
+  $('sheet').innerHTML = `<h3>${esc(c.name)}</h3><p class="dim">${esc(c.set)} #${esc(c.number)} · ${esc(c.rarity)}</p>
+    <p>${vars.map(v => `${esc(v)}: <b>${money(c.usd[v])}</b>`).join('<br>')}</p><p>${sold(c)}</p>
+    <form method="dialog">
+    <select class="wide" id="fcol">${db.cols.map(x => `<option value="${esc(x.id)}" ${x.id === current ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+    <div class="row"><select id="fvar">${vars.map(v => `<option>${esc(v)}</option>`).join('')}</select>
+    <select id="fcond"><option>NM</option><option>LP</option><option>MP</option><option>HP</option><option>DMG</option></select></div>
+    <div class="row"><input id="fqty" type="number" inputmode="numeric" min="1" value="1">
+    <input id="fpaid" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Paid each $"></div>
+    <button class="wide primary" value="add">Add to collection</button><button class="wide" value="no">Cancel</button></form>`;
+  $('sheet').returnValue = '';
+  $('sheet').onclose = () => {
+    $('sheet').onclose = null;
+    if ($('sheet').returnValue !== 'add') return;
+    current = Number($('fcol').value);
+    db.cards[c.id] = c;
+    db.items.push({id:Date.now(), cid:current, cardId:c.id, variant:$('fvar').value, cond:$('fcond').value,
+      qty:Math.max(1, parseInt($('fqty').value) || 1), paid:Number($('fpaid').value) || 0});
+    save(); say('Added ' + c.name);
+  };
+  $('sheet').showModal();
+};
+
+// Photo framing: drag 4 corners, flatten the card, then (for grading) drag the border lines
+const W = 630, H = 880, pad = $('pad'), ctx = pad.getContext('2d');
+let mode, step, photo, pts, flat, lines, drag, picked = 0;
+let report = {};
+document.querySelectorAll('input[data-mode]').forEach(input => input.onchange = () => {
+  const file = input.files[0];
+  if (!file) return;
+  mode = input.dataset.mode;
+  input.value = '';
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    photo = document.createElement('canvas');
+    photo.width = img.width * k; photo.height = img.height * k;
+    photo.getContext('2d').drawImage(img, 0, 0, photo.width, photo.height);
+    URL.revokeObjectURL(img.src);
+    const x = photo.width * .15, y = photo.height * .15;
+    pts = [[x, y], [photo.width - x, y], [photo.width - x, photo.height - y], [x, photo.height - y]];
+    step = 'corners'; pad.width = photo.width; pad.height = photo.height;
+    show('frame'); frame();
+  };
+  img.onerror = () => say('That photo could not be opened');
+  img.src = URL.createObjectURL(file);
+});
+function frame() {
+  const corners = step === 'corners';
+  $('frameTitle').textContent = corners ? 'Mark the corners' : 'Mark the border';
+  $('frameHelp').textContent = corners ? 'Drag each dot onto a corner of the card.'
+    : 'Drag each line to where the outer border meets the artwork frame. Use the buttons for fine moves.';
+  $('next').textContent = corners ? 'Flatten card' : 'Measure';
+  $('nudge').hidden = $('skip').hidden = corners;
+  draw();
+}
+function draw() {
+  const unit = pad.width / 360;
+  if (step === 'corners') {
+    ctx.drawImage(photo, 0, 0);
+    ctx.strokeStyle = ctx.fillStyle = '#ffcb05'; ctx.lineWidth = 1.5 * unit;
+    ctx.beginPath(); pts.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](...p)); ctx.closePath(); ctx.stroke();
+    pts.forEach(p => { ctx.beginPath(); ctx.arc(p[0], p[1], 9 * unit, 0, 7); ctx.globalAlpha = .45; ctx.fill(); ctx.globalAlpha = 1; ctx.stroke(); });
+    if (drag != null) {
+      const [x, y] = pts[drag], r = 55 * unit, ox = x < pad.width / 2 ? pad.width - r - 8 : r + 8, oy = r + 8;
+      ctx.save(); ctx.beginPath(); ctx.arc(ox, oy, r, 0, 7); ctx.clip();
+      ctx.fillStyle = '#000'; ctx.fillRect(ox - r, oy - r, 2 * r, 2 * r);
+      ctx.drawImage(photo, x - r / 3, y - r / 3, r / 1.5, r / 1.5, ox - r, oy - r, 2 * r, 2 * r);
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(ox, oy, r, 0, 7); ctx.moveTo(ox - r, oy); ctx.lineTo(ox + r, oy); ctx.moveTo(ox, oy - r); ctx.lineTo(ox, oy + r); ctx.stroke();
+    }
+  } else {
+    ctx.drawImage(flat, 0, 0);
+    ctx.lineWidth = 2;
+    lines.forEach((v, i) => {
+      ctx.strokeStyle = i === picked ? '#ff2d95' : '#00e5ff';
+      ctx.beginPath();
+      if (i < 2) { ctx.moveTo(v, 0); ctx.lineTo(v, H); } else { ctx.moveTo(0, v); ctx.lineTo(W, v); }
+      ctx.stroke();
+    });
+  }
+}
+function pos(e) {
+  const r = pad.getBoundingClientRect(), k = pad.width / r.width;
+  return [Math.max(0, Math.min(pad.width, (e.clientX - r.left) * k)), Math.max(0, Math.min(pad.height, (e.clientY - r.top) * k))];
+}
+function move(e) {
+  const p = pos(e);
+  if (step === 'corners') pts[drag] = p;
+  else lines[drag] = Math.round(p[drag < 2 ? 0 : 1]);
+  draw();
+}
+pad.onpointerdown = e => {
+  const [x, y] = pos(e);
+  const dist = step === 'corners' ? pts.map(p => Math.hypot(p[0] - x, p[1] - y)) : lines.map((v, i) => Math.abs(v - (i < 2 ? x : y)));
+  drag = picked = dist.indexOf(Math.min(...dist));
+  pad.setPointerCapture(e.pointerId); move(e);
+};
+pad.onpointermove = e => { if (drag != null) move(e); };
+pad.onpointerup = pad.onpointercancel = () => { drag = null; draw(); };
+$('nudge').onclick = e => { if (e.target.dataset.d) { lines[picked] += Number(e.target.dataset.d); draw(); } };
+
+function solve(m) {
+  const n = m.length;
+  for (let c = 0; c < n; c++) {
+    let best = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[best][c])) best = r;
+    [m[c], m[best]] = [m[best], m[c]];
+    for (let r = 0; r < n; r++) if (r !== c) {
+      const f = m[r][c] / m[c][c];
+      for (let k = c; k <= n; k++) m[r][k] -= f * m[c][k];
+    }
+  }
+  return m.map((row, i) => row[n] / row[i]);
+}
+function flatten() {
+  const rows = [];
+  [[0, 0], [W, 0], [W, H], [0, H]].forEach(([x, y], i) => {
+    const [u, v] = pts[i];
+    rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  });
+  const [a, b, c, d, e, f, g, h] = solve(rows);
+  const src = photo.getContext('2d').getImageData(0, 0, photo.width, photo.height);
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const o = out.getContext('2d'), dst = o.createImageData(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const w = g * x + h * y + 1;
+    const sx = Math.max(0, Math.min(src.width - 1, Math.round((a * x + b * y + c) / w)));
+    const sy = Math.max(0, Math.min(src.height - 1, Math.round((d * x + e * y + f) / w)));
+    const s = (sy * src.width + sx) * 4, t = (y * W + x) * 4;
+    for (let k = 0; k < 4; k++) dst.data[t + k] = src.data[s + k];
+  }
+  o.putImageData(dst, 0, 0);
+  return out;
+}
+$('cancel').onclick = () => show(mode === 'scan' ? 'add' : 'grade');
+$('next').onclick = () => {
+  if (step === 'corners') {
+    flat = flatten();
+    if (mode === 'scan') return read();
+    step = 'lines'; pad.width = W; pad.height = H; lines = [35, W - 35, 35, H - 35]; picked = 0;
+    frame();
+  } else {
+    const [l, r, t, b] = [lines[0], W - lines[1], lines[2], H - lines[3]];
+    if (Math.min(l, r, t, b) <= 0 || lines[0] >= lines[1] || lines[2] >= lines[3]) return say('Each line needs to sit inside the card, on its own side');
+    finish({lr:split(l, r), tb:split(t, b)});
+  }
+};
+$('skip').onclick = () => finish({});
+function finish(centering) {
+  report[mode] = {...centering, corners:[[0, 0], [W - 110, 0], [0, H - 110], [W - 110, H - 110]].map(([x, y]) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 330;
+    c.getContext('2d').drawImage(flat, x, y, 110, 110, 0, 0, 330, 330);
+    return c.toDataURL('image/jpeg', .9);
+  })};
+  show('grade'); results();
+}
+
+async function read() {
+  show('add'); say('Reading card (first time is slow)...');
+  const strip = (top, height) => {
+    const o = document.createElement('canvas');
+    o.width = 1400; o.height = Math.round(1400 * H * height / W);
+    const g = o.getContext('2d');
+    g.filter = 'grayscale(1) contrast(1.6)';
+    g.drawImage(flat, 0, H * top, W, H * height, 0, 0, o.width, o.height);
+    return o;
+  };
+  let worker;
+  try {
+    worker = await Tesseract.createWorker('eng');
+    const name = (await worker.recognize(strip(.02, .12))).data.text;
+    await worker.setParameters({tessedit_pageseg_mode:'11'});
+    const foot = (await worker.recognize(strip(.87, .13))).data.text;
+    const m = foot.match(/(\d{1,3})\s*\/\s*(\d{1,3})/);
+    $('name').value = name.replace(/[^A-Za-z' \n-]/g, '').trim().split('\n')[0];
+    $('num').value = m ? m[1] + '/' + m[2] : '';
+    await search(name, $('num').value);
+  } catch (e) { say('Could not read the card. Type the name or number instead.'); }
+  finally { if (worker) await worker.terminate(); }
+}
+
+// Grading: the estimate is capped by the weakest of centering, corners, edges and surface
+const split = (a, b) => Math.round(Math.max(a, b) / (a + b) * 100);
+const LIMITS = {front:[[10, 55], [9, 60], [8, 65], [7, 70], [6, 80], [5, 85]], back:[[10, 75], [9, 90]]};
+const centerCap = (side, s) => s?.lr ? (LIMITS[side].find(([, max]) => Math.max(s.lr, s.tb) <= max)?.[0] ?? 4) : 10;
+const CHECKS = {
+  Corners:[['Sharp, no white', 10], ['One tiny white tip', 9], ['Slight wear on a few', 7], ['Rounded or bent', 4]],
+  Edges:[['Clean', 10], ['One or two tiny specks', 9], ['Visible whitening', 7], ['Chipped or torn', 4]],
+  Surface:[['Flawless under angled light', 10], ['Faint line or print dot', 9], ['Visible scratches', 7], ['Dent or stain', 4], ['Creased', 3]]
+};
+let answers = {};
+function results() {
+  const sides = ['front', 'back'].filter(s => report[s]);
+  $('report').innerHTML = sides.map(s => `<h3>${s === 'front' ? 'Front' : 'Back'}</h3>
+    <p>${report[s].lr ? `Left/right <b>${report[s].lr}/${100 - report[s].lr}</b> · Top/bottom <b>${report[s].tb}/${100 - report[s].tb}</b>` : 'Centering not measured'}</p>
+    <div class="crops">${report[s].corners.map(u => `<img class="tile" style="width:100%" src="${u}" alt="corner">`).join('')}</div>`).join('')
+    + '<h3>Check the card in hand (both sides)</h3>'
+    + Object.entries(CHECKS).map(([k, opts]) => `<label class="dim">${k}</label><select class="wide" data-check="${k}"><option value="">Choose...</option>${
+      opts.map(([t, g]) => `<option value="${g}" ${answers[k] == g ? 'selected' : ''}>${t}</option>`).join('')}</select>`).join('')
+    + '<div id="verdict"></div><button class="wide" id="reset">Start a new card</button>';
+  $('reset').onclick = () => { report = {}; answers = {}; $('report').innerHTML = ''; };
+  verdict();
+}
+$('report').onchange = e => { if (e.target.dataset.check) { answers[e.target.dataset.check] = Number(e.target.value); verdict(); } };
+function verdict() {
+  if (Object.keys(CHECKS).some(k => !answers[k])) return $('verdict').innerHTML = '<p class="dim">Answer all three to get an estimate.</p>';
+  const caps = {...answers};
+  if (report.front?.lr) caps['Front centering'] = centerCap('front', report.front);
+  if (report.back?.lr) caps['Back centering'] = centerCap('back', report.back);
+  const top = Math.min(...Object.values(caps));
+  const label = top === 10 ? 'PSA 9–10' : `PSA ${top - 1}–${top}`;
+  const missing = ['front', 'back'].filter(s => !report[s]?.lr);
+  $('verdict').innerHTML = `<div class="hero"><span class="dim">Estimated range</span><div class="score">${label}</div>
+    <span class="dim">Held back by: ${top === 10 ? 'nothing found' : Object.keys(caps).filter(k => caps[k] === top).join(', ')}
+    ${missing.length ? `<br>${missing.join(' and ')} centering not measured` : ''}<br>A photo estimate, not an official grade.</span></div>
+    ${db.items.length ? `<select class="wide" id="attach"><option value="">Save to a card in your collection...</option>${
+      db.items.map(i => `<option value="${esc(i.id)}">${esc(db.cards[i.cardId].name)} #${esc(db.cards[i.cardId].number)} (${esc(i.variant)})</option>`).join('')}</select>` : ''}`;
+  if ($('attach')) $('attach').onchange = e => {
+    const item = db.items.find(i => i.id == e.target.value);
+    if (item) { item.grade = 'Est. ' + label; save(); say('Saved'); }
+  };
+}
+
+$('newcol').onclick = () => {
+  const name = prompt('Collection name')?.trim();
+  if (!name) return;
+  current = Date.now(); db.cols.push({id:current, name}); save(); show('home');
+};
+$('rencol').onclick = () => {
+  const col = db.cols.find(c => c.id === current), name = col && prompt('New name', col.name)?.trim();
+  if (name) { col.name = name; save(); show('home'); }
+};
+$('delcol').onclick = () => {
+  const col = db.cols.find(c => c.id === current);
+  if (!col || !confirm(`Delete "${col.name}" and its cards?`)) return;
+  db.cols = db.cols.filter(c => c !== col);
+  db.items = db.items.filter(i => i.cid !== col.id);
+  current = db.cols[0]?.id; save(); show('home');
+};
+async function send(name, text, type) {
+  const file = new File([text], name, {type});
+  if (navigator.canShare?.({files:[file]})) return navigator.share({files:[file]}).catch(() => {});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = name; a.click();
+}
+$('backup').onclick = () => send(`cardvault-${today()}.json`, JSON.stringify(db), 'application/json');
+$('csv').onclick = () => {
+  const cell = v => '"' + String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
+  const rows = [['name', 'set', 'number', 'variant', 'condition', 'qty', 'paid', 'price', 'grade estimate']]
+    .concat(mine().map(i => { const c = db.cards[i.cardId]; return [c.name, c.set, c.number, i.variant, i.cond, i.qty, i.paid, price(i), i.grade]; }));
+  send('collection.csv', rows.map(r => r.map(cell).join(',')).join('\n'), 'text/csv');
+};
+$('restore').onchange = async e => {
+  try {
+    const data = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(data.cols) || !Array.isArray(data.items) || !data.cards) throw new Error();
+    if (!confirm('Replace everything on this device with the backup?')) return;
+    db = data; current = db.cols[0]?.id; save(); show('home');
+  } catch (err) { say('That is not a CardVault backup'); }
+  e.target.value = '';
+};
+show('home');
+</script>
+</html>
+EOFmkdir -p ~/cardvault-ios && cd ~/cardvault-ios
+cat > index.html << 'EOF'
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CardVault">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="icon.png">
+<title>CardVault</title>
+<style>
+:root{--bg:#0b0d12;--panel:#161a23;--line:#2a3040;--text:#f2f4f8;--dim:#8d96aa;--accent:#ffcb05;--up:#4ade80;--down:#f87171}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0 auto;max-width:600px;background:var(--bg);color:var(--text);font:16px -apple-system,system-ui,sans-serif;
+  padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 90px)}
+h1{font-size:28px;margin:4px 0 12px}
+button,input,select,.btn{font:inherit;font-size:16px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 14px;max-width:100%}
+.btn,button{display:inline-block;cursor:pointer;text-align:center}
+.primary{background:var(--accent);border-color:var(--accent);color:#111;font-weight:700}
+.wide{display:block;width:100%;margin:8px 0}
+.row{display:flex;gap:8px;margin:8px 0;align-items:center}
+.row>*{flex:1;min-width:0}
+.hero{background:linear-gradient(135deg,#27315a,#161a23);border-radius:20px;padding:18px}
+.hero b{display:block;font-size:36px}
+.dim{color:var(--dim);font-size:13px}
+.up{color:var(--up)}.down{color:var(--down)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0}
+.chips button{white-space:nowrap;border-radius:99px}
+.chips .on{background:var(--accent);color:#111;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:10px 0}
+.tile{background:var(--panel);border-radius:12px;padding:6px;font-size:12px;overflow:hidden}
+.tile img,.art{width:100%;aspect-ratio:63/88;border-radius:7px;background:var(--line);display:block}
+.tile b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#12151ddd;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);padding:6px 6px calc(env(safe-area-inset-bottom) + 6px)}
+nav button{flex:1;background:none;border:0;color:var(--dim);font-size:12px;padding:6px}
+nav span{display:block;font-size:22px}
+nav .on{color:var(--accent)}
+canvas{width:100%;border-radius:12px;display:block}
+#pad{touch-action:none}
+.crops{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.score{font-size:44px;font-weight:800;color:var(--accent)}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:20px;width:min(94vw,420px);max-height:85vh;padding:16px}
+dialog::backdrop{background:#000a}
+</style>
+
+<section id="tab-home">
+  <h1>CardVault</h1>
+  <div class="hero"><span class="dim" id="colName"></span><b id="value"></b><span id="gain"></span></div>
+  <div class="chips" id="chips"></div>
+  <div class="row"><select id="sort"><option value="new">Newest</option><option value="value">Most valuable</option><option value="name">Name</option></select>
+    <button id="refresh">↻ Prices</button></div>
+  <div class="grid" id="items"></div>
+</section>
+
+<section id="tab-add" hidden>
+  <h1>Add a card</h1>
+  <label class="btn primary wide">📷 Scan a card<input type="file" accept="image/*" data-mode="scan" hidden></label>
+  <div class="row"><input id="name" placeholder="Card name"><input id="num" placeholder="4/102"></div>
+  <button class="wide" id="find">Search</button>
+  <div class="grid" id="results"></div>
+</section>
+
+<section id="tab-grade" hidden>
+  <h1>Pre-grade</h1>
+  <p class="dim">Lay the card flat on a dark surface in bright, even light. Shoot straight down, no sleeve.</p>
+  <div class="row"><label class="btn primary">Front photo<input type="file" accept="image/*" data-mode="front" hidden></label>
+    <label class="btn">Back photo<input type="file" accept="image/*" data-mode="back" hidden></label></div>
+  <div id="report"></div>
+</section>
+
+<section id="tab-more" hidden>
+  <h1>Settings</h1>
+  <button class="wide" id="newcol">New collection</button>
+  <button class="wide" id="rencol">Rename current collection</button>
+  <button class="wide" id="delcol">Delete current collection</button>
+  <button class="wide" id="csv">Export current collection (CSV)</button>
+  <button class="wide" id="backup">Back up everything</button>
+  <label class="btn wide">Restore a backup<input type="file" id="restore" accept=".json,application/json" hidden></label>
+  <p class="dim">Your cards are stored only on this device. Back up now and then. Prices come from TCGdex (TCGplayer, USD).</p>
+</section>
+
+<section id="tab-frame" hidden>
+  <h1 id="frameTitle"></h1>
+  <p class="dim" id="frameHelp"></p>
+  <canvas id="pad"></canvas>
+  <div class="row" id="nudge"><button data-d="-1">◀ / ▲</button><button data-d="1">▼ / ▶</button></div>
+  <button class="wide primary" id="next"></button>
+  <button class="wide" id="skip">Full art: no border to measure</button>
+  <button class="wide" id="cancel">Cancel</button>
+</section>
+
+<p class="dim" id="status"></p>
+<dialog id="sheet"></dialog>
+<nav>
+  <button data-tab="home"><span>🗂</span>Collection</button>
+  <button data-tab="add"><span>➕</span>Add</button>
+  <button data-tab="grade"><span>🔍</span>Grade</button>
+  <button data-tab="more"><span>⚙️</span>Settings</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const API = 'https://api.tcgdex.net/v2/en';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const money = v => v == null ? '—' : '$' + Number(v).toFixed(2);
+const say = t => $('status').textContent = t;
+const today = () => new Date().toISOString().slice(0, 10);
+
+let db = {cols:[{id:1, name:'My Collection'}], items:[], cards:{}};
+try { db = JSON.parse(localStorage.getItem('cardvault')) || db; } catch (e) { say('Saved data could not be read'); }
+let current = db.cols[0]?.id;
+function save() {
+  try { localStorage.setItem('cardvault', JSON.stringify(db)); }
+  catch (e) { alert('Could not save. Storage is full or blocked.'); }
+}
+
+async function get(path) {
+  const r = await fetch(API + path);
+  if (!r.ok) throw new Error('Price service returned ' + r.status);
+  return r.json();
+}
+let setMap;
+async function sets() {
+  if (!setMap) setMap = Object.fromEntries((await get('/sets')).map(s => [s.id, s]));
+  return setMap;
+}
+async function brief(c) {
+  const s = (await sets())[c.id.slice(0, c.id.lastIndexOf('-'))] || {};
+  return {id:c.id, name:c.name, number:c.localId || '', set:c.set?.name || s.name || '',
+          total:s.cardCount?.official, image:c.image ? c.image + '/low.webp' : ''};
+}
+async function card(id) {
+  const d = await get('/cards/' + encodeURIComponent(id));
+  const usd = {};
+  for (const [k, v] of Object.entries(d.pricing?.tcgplayer || {})) {
+    const price = v?.marketPrice || v?.midPrice;
+    if (price) usd[k] = price;
+  }
+  return {...await brief(d), rarity:d.rarity || '', usd, eur:d.pricing?.cardmarket?.trend, day:today()};
+}
+
+function show(tab) {
+  document.querySelectorAll('section').forEach(s => s.hidden = s.id !== 'tab-' + tab);
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  say(''); scrollTo(0, 0);
+  if (tab === 'home') home();
+}
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.tab); };
+
+const price = i => db.cards[i.cardId]?.usd[i.variant];
+const mine = () => db.items.filter(i => i.cid === current);
+function home() {
+  const list = mine(), col = db.cols.find(c => c.id === current);
+  const value = list.reduce((s, i) => s + i.qty * (price(i) || 0), 0);
+  const priced = list.filter(i => i.paid > 0 && price(i) != null);
+  const gain = priced.reduce((s, i) => s + i.qty * (price(i) - i.paid), 0);
+  const n = list.reduce((s, i) => s + i.qty, 0);
+  $('colName').textContent = col ? `${col.name} · ${n} ${n === 1 ? 'card' : 'cards'}` : 'No collection yet';
+  $('value').textContent = money(value);
+  $('gain').className = gain < 0 ? 'down' : 'up';
+  $('gain').textContent = priced.length ? `${gain < 0 ? '▼' : '▲'} ${money(Math.abs(gain))} vs. what you paid` : '';
+  $('chips').innerHTML = db.cols.map(c => `<button data-id="${esc(c.id)}" class="${c.id === current ? 'on' : ''}">${esc(c.name)}</button>`).join('');
+  const by = $('sort').value;
+  list.sort((a, b) => by === 'value' ? (price(b) || 0) - (price(a) || 0)
+    : by === 'name' ? db.cards[a.cardId].name.localeCompare(db.cards[b.cardId].name) : b.id - a.id);
+  $('items').innerHTML = list.map(i => { const c = db.cards[i.cardId]; return `<div class="tile" data-id="${esc(i.id)}">
+    <img src="${esc(c.image)}" alt=""><b>${esc(c.name)}</b>${money(price(i))} × ${Number(i.qty)}
+    ${i.grade ? `<div class="dim">${esc(i.grade)}</div>` : ''}</div>`; }).join('') || '<p class="dim">Tap Add to put your first card here.</p>';
+}
+$('chips').onclick = e => { const id = e.target.dataset.id; if (id) { current = Number(id); home(); } };
+$('sort').onchange = home;
+$('refresh').onclick = async () => {
+  const ids = [...new Set(mine().map(i => i.cardId))];
+  let failed = 0;
+  for (const [n, id] of ids.entries()) {
+    say(`Updating ${n + 1} of ${ids.length}...`);
+    try { db.cards[id] = await card(id); } catch (e) { failed++; }
+  }
+  save(); home(); say(failed ? `${failed} cards could not be updated` : 'Prices updated');
+};
+
+const sold = c => `<a style="color:var(--accent)" target="_blank" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(`${c.name} ${c.number} ${c.set}`)}&LH_Sold=1&LH_Complete=1">eBay sold listings ↗</a>`;
+$('items').onclick = e => {
+  const tile = e.target.closest('.tile');
+  if (!tile) return;
+  const i = db.items.find(x => x.id == tile.dataset.id), c = db.cards[i.cardId];
+  $('sheet').innerHTML = `<h3>${esc(c.name)}</h3><p class="dim">${esc(c.set)} #${esc(c.number)} · ${esc(c.rarity)}<br>
+    ${esc(i.variant)} · ${esc(i.cond)} · paid ${money(i.paid)} each · priced ${esc(c.day)}</p>
+    <p><b>${money(price(i))}</b> each · Cardmarket ${esc(c.eur ?? '—')} EUR</p><p>${sold(c)}</p>
+    <div class="row"><button data-a="-1">−</button><b style="text-align:center">${Number(i.qty)}</b><button data-a="1">+</button></div>
+    <button class="wide" data-a="remove">Remove card</button><button class="wide primary" data-a="close">Done</button>`;
+  $('sheet').onclick = ev => {
+    const a = ev.target.dataset.a;
+    if (!a) return;
+    if (a === 'remove' || (a === '-1' && i.qty === 1)) {
+      if (!confirm('Remove this card?')) return;
+      db.items = db.items.filter(x => x !== i);
+    } else if (a !== 'close') i.qty += Number(a);
+    save(); home(); $('sheet').close();
+  };
+  $('sheet').showModal();
+};
+
+async function search(text, num) {
+  const [n, total] = num.split('/').map(s => s.trim());
+  say('Searching...'); $('results').innerHTML = '';
+  try {
+    const queries = n ? [...new Set([n, n.replace(/^0+/, '') || '0', n.padStart(3, '0')])].map(x => 'localId=eq:' + encodeURIComponent(x))
+      : (text.match(/[A-Za-z']{3,}/g) || []).sort((a, b) => b.length - a.length).slice(0, 3).map(w => 'name=' + encodeURIComponent(w));
+    const found = new Map();
+    for (const q of queries) for (const c of await get('/cards?' + q)) found.set(c.id, c);
+    let list = await Promise.all([...found.values()].map(brief));
+    const same = list.filter(c => c.total === parseInt(total));
+    if (same.length) list = same;
+    const words = text.toLowerCase().match(/[a-z']{3,}/g) || [];
+    const score = c => words.filter(w => c.name.toLowerCase().includes(w)).length;
+    list.sort((a, b) => score(b) - score(a));
+    say(list.length ? 'Tap your card' : 'No match. Check the name or number.');
+    $('results').innerHTML = list.slice(0, 60).map(c => `<div class="tile" data-id="${esc(c.id)}">
+      <img src="${esc(c.image)}" alt=""><b>${esc(c.name)}</b>${esc(c.set)} #${esc(c.number)}</div>`).join('');
+  } catch (e) { say('Search failed: ' + e.message); }
+}
+$('find').onclick = () => search($('name').value, $('num').value);
+
+$('results').onclick = async e => {
+  const tile = e.target.closest('.tile');
+  if (!tile) return;
+  if (!db.cols.length) return say('Make a collection in Settings first');
+  say('Getting price...');
+  let c;
+  try { c = await card(tile.dataset.id); } catch (err) { return say(err.message); }
+  say('');
+  const vars = Object.keys(c.usd).length ? Object.keys(c.usd) : ['normal', 'holo', 'reverse'];
+  $('sheet').onclick = null;
+  $('sheet').innerHTML = `<h3>${esc(c.name)}</h3><p class="dim">${esc(c.set)} #${esc(c.number)} · ${esc(c.rarity)}</p>
+    <p>${vars.map(v => `${esc(v)}: <b>${money(c.usd[v])}</b>`).join('<br>')}</p><p>${sold(c)}</p>
+    <form method="dialog">
+    <select class="wide" id="fcol">${db.cols.map(x => `<option value="${esc(x.id)}" ${x.id === current ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+    <div class="row"><select id="fvar">${vars.map(v => `<option>${esc(v)}</option>`).join('')}</select>
+    <select id="fcond"><option>NM</option><option>LP</option><option>MP</option><option>HP</option><option>DMG</option></select></div>
+    <div class="row"><input id="fqty" type="number" inputmode="numeric" min="1" value="1">
+    <input id="fpaid" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Paid each $"></div>
+    <button class="wide primary" value="add">Add to collection</button><button class="wide" value="no">Cancel</button></form>`;
+  $('sheet').returnValue = '';
+  $('sheet').onclose = () => {
+    $('sheet').onclose = null;
+    if ($('sheet').returnValue !== 'add') return;
+    current = Number($('fcol').value);
+    db.cards[c.id] = c;
+    db.items.push({id:Date.now(), cid:current, cardId:c.id, variant:$('fvar').value, cond:$('fcond').value,
+      qty:Math.max(1, parseInt($('fqty').value) || 1), paid:Number($('fpaid').value) || 0});
+    save(); say('Added ' + c.name);
+  };
+  $('sheet').showModal();
+};
+
+// Photo framing: drag 4 corners, flatten the card, then (for grading) drag the border lines
+const W = 630, H = 880, pad = $('pad'), ctx = pad.getContext('2d');
+let mode, step, photo, pts, flat, lines, drag, picked = 0;
+let report = {};
+document.querySelectorAll('input[data-mode]').forEach(input => input.onchange = () => {
+  const file = input.files[0];
+  if (!file) return;
+  mode = input.dataset.mode;
+  input.value = '';
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    photo = document.createElement('canvas');
+    photo.width = img.width * k; photo.height = img.height * k;
+    photo.getContext('2d').drawImage(img, 0, 0, photo.width, photo.height);
+    URL.revokeObjectURL(img.src);
+    const x = photo.width * .15, y = photo.height * .15;
+    pts = [[x, y], [photo.width - x, y], [photo.width - x, photo.height - y], [x, photo.height - y]];
+    step = 'corners'; pad.width = photo.width; pad.height = photo.height;
+    show('frame'); frame();
+  };
+  img.onerror = () => say('That photo could not be opened');
+  img.src = URL.createObjectURL(file);
+});
+function frame() {
+  const corners = step === 'corners';
+  $('frameTitle').textContent = corners ? 'Mark the corners' : 'Mark the border';
+  $('frameHelp').textContent = corners ? 'Drag each dot onto a corner of the card.'
+    : 'Drag each line to where the outer border meets the artwork frame. Use the buttons for fine moves.';
+  $('next').textContent = corners ? 'Flatten card' : 'Measure';
+  $('nudge').hidden = $('skip').hidden = corners;
+  draw();
+}
+function draw() {
+  const unit = pad.width / 360;
+  if (step === 'corners') {
+    ctx.drawImage(photo, 0, 0);
+    ctx.strokeStyle = ctx.fillStyle = '#ffcb05'; ctx.lineWidth = 1.5 * unit;
+    ctx.beginPath(); pts.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](...p)); ctx.closePath(); ctx.stroke();
+    pts.forEach(p => { ctx.beginPath(); ctx.arc(p[0], p[1], 9 * unit, 0, 7); ctx.globalAlpha = .45; ctx.fill(); ctx.globalAlpha = 1; ctx.stroke(); });
+    if (drag != null) {
+      const [x, y] = pts[drag], r = 55 * unit, ox = x < pad.width / 2 ? pad.width - r - 8 : r + 8, oy = r + 8;
+      ctx.save(); ctx.beginPath(); ctx.arc(ox, oy, r, 0, 7); ctx.clip();
+      ctx.fillStyle = '#000'; ctx.fillRect(ox - r, oy - r, 2 * r, 2 * r);
+      ctx.drawImage(photo, x - r / 3, y - r / 3, r / 1.5, r / 1.5, ox - r, oy - r, 2 * r, 2 * r);
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(ox, oy, r, 0, 7); ctx.moveTo(ox - r, oy); ctx.lineTo(ox + r, oy); ctx.moveTo(ox, oy - r); ctx.lineTo(ox, oy + r); ctx.stroke();
+    }
+  } else {
+    ctx.drawImage(flat, 0, 0);
+    ctx.lineWidth = 2;
+    lines.forEach((v, i) => {
+      ctx.strokeStyle = i === picked ? '#ff2d95' : '#00e5ff';
+      ctx.beginPath();
+      if (i < 2) { ctx.moveTo(v, 0); ctx.lineTo(v, H); } else { ctx.moveTo(0, v); ctx.lineTo(W, v); }
+      ctx.stroke();
+    });
+  }
+}
+function pos(e) {
+  const r = pad.getBoundingClientRect(), k = pad.width / r.width;
+  return [Math.max(0, Math.min(pad.width, (e.clientX - r.left) * k)), Math.max(0, Math.min(pad.height, (e.clientY - r.top) * k))];
+}
+function move(e) {
+  const p = pos(e);
+  if (step === 'corners') pts[drag] = p;
+  else lines[drag] = Math.round(p[drag < 2 ? 0 : 1]);
+  draw();
+}
+pad.onpointerdown = e => {
+  const [x, y] = pos(e);
+  const dist = step === 'corners' ? pts.map(p => Math.hypot(p[0] - x, p[1] - y)) : lines.map((v, i) => Math.abs(v - (i < 2 ? x : y)));
+  drag = picked = dist.indexOf(Math.min(...dist));
+  pad.setPointerCapture(e.pointerId); move(e);
+};
+pad.onpointermove = e => { if (drag != null) move(e); };
+pad.onpointerup = pad.onpointercancel = () => { drag = null; draw(); };
+$('nudge').onclick = e => { if (e.target.dataset.d) { lines[picked] += Number(e.target.dataset.d); draw(); } };
+
+function solve(m) {
+  const n = m.length;
+  for (let c = 0; c < n; c++) {
+    let best = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[best][c])) best = r;
+    [m[c], m[best]] = [m[best], m[c]];
+    for (let r = 0; r < n; r++) if (r !== c) {
+      const f = m[r][c] / m[c][c];
+      for (let k = c; k <= n; k++) m[r][k] -= f * m[c][k];
+    }
+  }
+  return m.map((row, i) => row[n] / row[i]);
+}
+function flatten() {
+  const rows = [];
+  [[0, 0], [W, 0], [W, H], [0, H]].forEach(([x, y], i) => {
+    const [u, v] = pts[i];
+    rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  });
+  const [a, b, c, d, e, f, g, h] = solve(rows);
+  const src = photo.getContext('2d').getImageData(0, 0, photo.width, photo.height);
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const o = out.getContext('2d'), dst = o.createImageData(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const w = g * x + h * y + 1;
+    const sx = Math.max(0, Math.min(src.width - 1, Math.round((a * x + b * y + c) / w)));
+    const sy = Math.max(0, Math.min(src.height - 1, Math.round((d * x + e * y + f) / w)));
+    const s = (sy * src.width + sx) * 4, t = (y * W + x) * 4;
+    for (let k = 0; k < 4; k++) dst.data[t + k] = src.data[s + k];
+  }
+  o.putImageData(dst, 0, 0);
+  return out;
+}
+$('cancel').onclick = () => show(mode === 'scan' ? 'add' : 'grade');
+$('next').onclick = () => {
+  if (step === 'corners') {
+    flat = flatten();
+    if (mode === 'scan') return read();
+    step = 'lines'; pad.width = W; pad.height = H; lines = [35, W - 35, 35, H - 35]; picked = 0;
+    frame();
+  } else {
+    const [l, r, t, b] = [lines[0], W - lines[1], lines[2], H - lines[3]];
+    if (Math.min(l, r, t, b) <= 0 || lines[0] >= lines[1] || lines[2] >= lines[3]) return say('Each line needs to sit inside the card, on its own side');
+    finish({lr:split(l, r), tb:split(t, b)});
+  }
+};
+$('skip').onclick = () => finish({});
+function finish(centering) {
+  report[mode] = {...centering, corners:[[0, 0], [W - 110, 0], [0, H - 110], [W - 110, H - 110]].map(([x, y]) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 330;
+    c.getContext('2d').drawImage(flat, x, y, 110, 110, 0, 0, 330, 330);
+    return c.toDataURL('image/jpeg', .9);
+  })};
+  show('grade'); results();
+}
+
+async function read() {
+  show('add'); say('Reading card (first time is slow)...');
+  const strip = (top, height) => {
+    const o = document.createElement('canvas');
+    o.width = 1400; o.height = Math.round(1400 * H * height / W);
+    const g = o.getContext('2d');
+    g.filter = 'grayscale(1) contrast(1.6)';
+    g.drawImage(flat, 0, H * top, W, H * height, 0, 0, o.width, o.height);
+    return o;
+  };
+  let worker;
+  try {
+    worker = await Tesseract.createWorker('eng');
+    const name = (await worker.recognize(strip(.02, .12))).data.text;
+    await worker.setParameters({tessedit_pageseg_mode:'11'});
+    const foot = (await worker.recognize(strip(.87, .13))).data.text;
+    const m = foot.match(/(\d{1,3})\s*\/\s*(\d{1,3})/);
+    $('name').value = name.replace(/[^A-Za-z' \n-]/g, '').trim().split('\n')[0];
+    $('num').value = m ? m[1] + '/' + m[2] : '';
+    await search(name, $('num').value);
+  } catch (e) { say('Could not read the card. Type the name or number instead.'); }
+  finally { if (worker) await worker.terminate(); }
+}
+
+// Grading: the estimate is capped by the weakest of centering, corners, edges and surface
+const split = (a, b) => Math.round(Math.max(a, b) / (a + b) * 100);
+const LIMITS = {front:[[10, 55], [9, 60], [8, 65], [7, 70], [6, 80], [5, 85]], back:[[10, 75], [9, 90]]};
+const centerCap = (side, s) => s?.lr ? (LIMITS[side].find(([, max]) => Math.max(s.lr, s.tb) <= max)?.[0] ?? 4) : 10;
+const CHECKS = {
+  Corners:[['Sharp, no white', 10], ['One tiny white tip', 9], ['Slight wear on a few', 7], ['Rounded or bent', 4]],
+  Edges:[['Clean', 10], ['One or two tiny specks', 9], ['Visible whitening', 7], ['Chipped or torn', 4]],
+  Surface:[['Flawless under angled light', 10], ['Faint line or print dot', 9], ['Visible scratches', 7], ['Dent or stain', 4], ['Creased', 3]]
+};
+let answers = {};
+function results() {
+  const sides = ['front', 'back'].filter(s => report[s]);
+  $('report').innerHTML = sides.map(s => `<h3>${s === 'front' ? 'Front' : 'Back'}</h3>
+    <p>${report[s].lr ? `Left/right <b>${report[s].lr}/${100 - report[s].lr}</b> · Top/bottom <b>${report[s].tb}/${100 - report[s].tb}</b>` : 'Centering not measured'}</p>
+    <div class="crops">${report[s].corners.map(u => `<img class="tile" style="width:100%" src="${u}" alt="corner">`).join('')}</div>`).join('')
+    + '<h3>Check the card in hand (both sides)</h3>'
+    + Object.entries(CHECKS).map(([k, opts]) => `<label class="dim">${k}</label><select class="wide" data-check="${k}"><option value="">Choose...</option>${
+      opts.map(([t, g]) => `<option value="${g}" ${answers[k] == g ? 'selected' : ''}>${t}</option>`).join('')}</select>`).join('')
+    + '<div id="verdict"></div><button class="wide" id="reset">Start a new card</button>';
+  $('reset').onclick = () => { report = {}; answers = {}; $('report').innerHTML = ''; };
+  verdict();
+}
+$('report').onchange = e => { if (e.target.dataset.check) { answers[e.target.dataset.check] = Number(e.target.value); verdict(); } };
+function verdict() {
+  if (Object.keys(CHECKS).some(k => !answers[k])) return $('verdict').innerHTML = '<p class="dim">Answer all three to get an estimate.</p>';
+  const caps = {...answers};
+  if (report.front?.lr) caps['Front centering'] = centerCap('front', report.front);
+  if (report.back?.lr) caps['Back centering'] = centerCap('back', report.back);
+  const top = Math.min(...Object.values(caps));
+  const label = top === 10 ? 'PSA 9–10' : `PSA ${top - 1}–${top}`;
+  const missing = ['front', 'back'].filter(s => !report[s]?.lr);
+  $('verdict').innerHTML = `<div class="hero"><span class="dim">Estimated range</span><div class="score">${label}</div>
+    <span class="dim">Held back by: ${top === 10 ? 'nothing found' : Object.keys(caps).filter(k => caps[k] === top).join(', ')}
+    ${missing.length ? `<br>${missing.join(' and ')} centering not measured` : ''}<br>A photo estimate, not an official grade.</span></div>
+    ${db.items.length ? `<select class="wide" id="attach"><option value="">Save to a card in your collection...</option>${
+      db.items.map(i => `<option value="${esc(i.id)}">${esc(db.cards[i.cardId].name)} #${esc(db.cards[i.cardId].number)} (${esc(i.variant)})</option>`).join('')}</select>` : ''}`;
+  if ($('attach')) $('attach').onchange = e => {
+    const item = db.items.find(i => i.id == e.target.value);
+    if (item) { item.grade = 'Est. ' + label; save(); say('Saved'); }
+  };
+}
+
+$('newcol').onclick = () => {
+  const name = prompt('Collection name')?.trim();
+  if (!name) return;
+  current = Date.now(); db.cols.push({id:current, name}); save(); show('home');
+};
+$('rencol').onclick = () => {
+  const col = db.cols.find(c => c.id === current), name = col && prompt('New name', col.name)?.trim();
+  if (name) { col.name = name; save(); show('home'); }
+};
+$('delcol').onclick = () => {
+  const col = db.cols.find(c => c.id === current);
+  if (!col || !confirm(`Delete "${col.name}" and its cards?`)) return;
+  db.cols = db.cols.filter(c => c !== col);
+  db.items = db.items.filter(i => i.cid !== col.id);
+  current = db.cols[0]?.id; save(); show('home');
+};
+async function send(name, text, type) {
+  const file = new File([text], name, {type});
+  if (navigator.canShare?.({files:[file]})) return navigator.share({files:[file]}).catch(() => {});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = name; a.click();
+}
+$('backup').onclick = () => send(`cardvault-${today()}.json`, JSON.stringify(db), 'application/json');
+$('csv').onclick = () => {
+  const cell = v => '"' + String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
+  const rows = [['name', 'set', 'number', 'variant', 'condition', 'qty', 'paid', 'price', 'grade estimate']]
+    .concat(mine().map(i => { const c = db.cards[i.cardId]; return [c.name, c.set, c.number, i.variant, i.cond, i.qty, i.paid, price(i), i.grade]; }));
+  send('collection.csv', rows.map(r => r.map(cell).join(',')).join('\n'), 'text/csv');
+};
+$('restore').onchange = async e => {
+  try {
+    const data = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(data.cols) || !Array.isArray(data.items) || !data.cards) throw new Error();
+    if (!confirm('Replace everything on this device with the backup?')) return;
+    db = data; current = db.cols[0]?.id; save(); show('home');
+  } catch (err) { say('That is not a CardVault backup'); }
+  e.target.value = '';
+};
+show('home');
+</script>
+</html>
+EOFmkdir -p ~/cardvault-ios && cd ~/cardvault-ios
+cat > index.html << 'EOF'
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CardVault">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="icon.png">
+<title>CardVault</title>
+<style>
+:root{--bg:#0b0d12;--panel:#161a23;--line:#2a3040;--text:#f2f4f8;--dim:#8d96aa;--accent:#ffcb05;--up:#4ade80;--down:#f87171}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0 auto;max-width:600px;background:var(--bg);color:var(--text);font:16px -apple-system,system-ui,sans-serif;
+  padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 90px)}
+h1{font-size:28px;margin:4px 0 12px}
+button,input,select,.btn{font:inherit;font-size:16px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 14px;max-width:100%}
+.btn,button{display:inline-block;cursor:pointer;text-align:center}
+.primary{background:var(--accent);border-color:var(--accent);color:#111;font-weight:700}
+.wide{display:block;width:100%;margin:8px 0}
+.row{display:flex;gap:8px;margin:8px 0;align-items:center}
+.row>*{flex:1;min-width:0}
+.hero{background:linear-gradient(135deg,#27315a,#161a23);border-radius:20px;padding:18px}
+.hero b{display:block;font-size:36px}
+.dim{color:var(--dim);font-size:13px}
+.up{color:var(--up)}.down{color:var(--down)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0}
+.chips button{white-space:nowrap;border-radius:99px}
+.chips .on{background:var(--accent);color:#111;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:10px 0}
+.tile{background:var(--panel);border-radius:12px;padding:6px;font-size:12px;overflow:hidden}
+.tile img,.art{width:100%;aspect-ratio:63/88;border-radius:7px;background:var(--line);display:block}
+.tile b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#12151ddd;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);padding:6px 6px calc(env(safe-area-inset-bottom) + 6px)}
+nav button{flex:1;background:none;border:0;color:var(--dim);font-size:12px;padding:6px}
+nav span{display:block;font-size:22px}
+nav .on{color:var(--accent)}
+canvas{width:100%;border-radius:12px;display:block}
+#pad{touch-action:none}
+.crops{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.score{font-size:44px;font-weight:800;color:var(--accent)}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:20px;width:min(94vw,420px);max-height:85vh;padding:16px}
+dialog::backdrop{background:#000a}
+</style>
+
+<section id="tab-home">
+  <h1>CardVault</h1>
+  <div class="hero"><span class="dim" id="colName"></span><b id="value"></b><span id="gain"></span></div>
+  <div class="chips" id="chips"></div>
+  <div class="row"><select id="sort"><option value="new">Newest</option><option value="value">Most valuable</option><option value="name">Name</option></select>
+    <button id="refresh">↻ Prices</button></div>
+  <div class="grid" id="items"></div>
+</section>
+
+<section id="tab-add" hidden>
+  <h1>Add a card</h1>
+  <label class="btn primary wide">📷 Scan a card<input type="file" accept="image/*" data-mode="scan" hidden></label>
+  <div class="row"><input id="name" placeholder="Card name"><input id="num" placeholder="4/102"></div>
+  <button class="wide" id="find">Search</button>
+  <div class="grid" id="results"></div>
+</section>
+
+<section id="tab-grade" hidden>
+  <h1>Pre-grade</h1>
+  <p class="dim">Lay the card flat on a dark surface in bright, even light. Shoot straight down, no sleeve.</p>
+  <div class="row"><label class="btn primary">Front photo<input type="file" accept="image/*" data-mode="front" hidden></label>
+    <label class="btn">Back photo<input type="file" accept="image/*" data-mode="back" hidden></label></div>
+  <div id="report"></div>
+</section>
+
+<section id="tab-more" hidden>
+  <h1>Settings</h1>
+  <button class="wide" id="newcol">New collection</button>
+  <button class="wide" id="rencol">Rename current collection</button>
+  <button class="wide" id="delcol">Delete current collection</button>
+  <button class="wide" id="csv">Export current collection (CSV)</button>
+  <button class="wide" id="backup">Back up everything</button>
+  <label class="btn wide">Restore a backup<input type="file" id="restore" accept=".json,application/json" hidden></label>
+  <p class="dim">Your cards are stored only on this device. Back up now and then. Prices come from TCGdex (TCGplayer, USD).</p>
+</section>
+
+<section id="tab-frame" hidden>
+  <h1 id="frameTitle"></h1>
+  <p class="dim" id="frameHelp"></p>
+  <canvas id="pad"></canvas>
+  <div class="row" id="nudge"><button data-d="-1">◀ / ▲</button><button data-d="1">▼ / ▶</button></div>
+  <button class="wide primary" id="next"></button>
+  <button class="wide" id="skip">Full art: no border to measure</button>
+  <button class="wide" id="cancel">Cancel</button>
+</section>
+
+<p class="dim" id="status"></p>
+<dialog id="sheet"></dialog>
+<nav>
+  <button data-tab="home"><span>🗂</span>Collection</button>
+  <button data-tab="add"><span>➕</span>Add</button>
+  <button data-tab="grade"><span>🔍</span>Grade</button>
+  <button data-tab="more"><span>⚙️</span>Settings</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const API = 'https://api.tcgdex.net/v2/en';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const money = v => v == null ? '—' : '$' + Number(v).toFixed(2);
+const say = t => $('status').textContent = t;
+const today = () => new Date().toISOString().slice(0, 10);
+
+let db = {cols:[{id:1, name:'My Collection'}], items:[], cards:{}};
+try { db = JSON.parse(localStorage.getItem('cardvault')) || db; } catch (e) { say('Saved data could not be read'); }
+let current = db.cols[0]?.id;
+function save() {
+  try { localStorage.setItem('cardvault', JSON.stringify(db)); }
+  catch (e) { alert('Could not save. Storage is full or blocked.'); }
+}
+
+async function get(path) {
+  const r = await fetch(API + path);
+  if (!r.ok) throw new Error('Price service returned ' + r.status);
+  return r.json();
+}
+let setMap;
+async function sets() {
+  if (!setMap) setMap = Object.fromEntries((await get('/sets')).map(s => [s.id, s]));
+  return setMap;
+}
+async function brief(c) {
+  const s = (await sets())[c.id.slice(0, c.id.lastIndexOf('-'))] || {};
+  return {id:c.id, name:c.name, number:c.localId || '', set:c.set?.name || s.name || '',
+          total:s.cardCount?.official, image:c.image ? c.image + '/low.webp' : ''};
+}
+async function card(id) {
+  const d = await get('/cards/' + encodeURIComponent(id));
+  const usd = {};
+  for (const [k, v] of Object.entries(d.pricing?.tcgplayer || {})) {
+    const price = v?.marketPrice || v?.midPrice;
+    if (price) usd[k] = price;
+  }
+  return {...await brief(d), rarity:d.rarity || '', usd, eur:d.pricing?.cardmarket?.trend, day:today()};
+}
+
+function show(tab) {
+  document.querySelectorAll('section').forEach(s => s.hidden = s.id !== 'tab-' + tab);
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  say(''); scrollTo(0, 0);
+  if (tab === 'home') home();
+}
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.tab); };
+
+const price = i => db.cards[i.cardId]?.usd[i.variant];
+const mine = () => db.items.filter(i => i.cid === current);
+function home() {
+  const list = mine(), col = db.cols.find(c => c.id === current);
+  const value = list.reduce((s, i) => s + i.qty * (price(i) || 0), 0);
+  const priced = list.filter(i => i.paid > 0 && price(i) != null);
+  const gain = priced.reduce((s, i) => s + i.qty * (price(i) - i.paid), 0);
+  const n = list.reduce((s, i) => s + i.qty, 0);
+  $('colName').textContent = col ? `${col.name} · ${n} ${n === 1 ? 'card' : 'cards'}` : 'No collection yet';
+  $('value').textContent = money(value);
+  $('gain').className = gain < 0 ? 'down' : 'up';
+  $('gain').textContent = priced.length ? `${gain < 0 ? '▼' : '▲'} ${money(Math.abs(gain))} vs. what you paid` : '';
+  $('chips').innerHTML = db.cols.map(c => `<button data-id="${esc(c.id)}" class="${c.id === current ? 'on' : ''}">${esc(c.name)}</button>`).join('');
+  const by = $('sort').value;
+  list.sort((a, b) => by === 'value' ? (price(b) || 0) - (price(a) || 0)
+    : by === 'name' ? db.cards[a.cardId].name.localeCompare(db.cards[b.cardId].name) : b.id - a.id);
+  $('items').innerHTML = list.map(i => { const c = db.cards[i.cardId]; return `<div class="tile" data-id="${esc(i.id)}">
+    <img src="${esc(c.image)}" alt=""><b>${esc(c.name)}</b>${money(price(i))} × ${Number(i.qty)}
+    ${i.grade ? `<div class="dim">${esc(i.grade)}</div>` : ''}</div>`; }).join('') || '<p class="dim">Tap Add to put your first card here.</p>';
+}
+$('chips').onclick = e => { const id = e.target.dataset.id; if (id) { current = Number(id); home(); } };
+$('sort').onchange = home;
+$('refresh').onclick = async () => {
+  const ids = [...new Set(mine().map(i => i.cardId))];
+  let failed = 0;
+  for (const [n, id] of ids.entries()) {
+    say(`Updating ${n + 1} of ${ids.length}...`);
+    try { db.cards[id] = await card(id); } catch (e) { failed++; }
+  }
+  save(); home(); say(failed ? `${failed} cards could not be updated` : 'Prices updated');
+};
+
+const sold = c => `<a style="color:var(--accent)" target="_blank" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(`${c.name} ${c.number} ${c.set}`)}&LH_Sold=1&LH_Complete=1">eBay sold listings ↗</a>`;
+$('items').onclick = e => {
+  const tile = e.target.closest('.tile');
+  if (!tile) return;
+  const i = db.items.find(x => x.id == tile.dataset.id), c = db.cards[i.cardId];
+  $('sheet').innerHTML = `<h3>${esc(c.name)}</h3><p class="dim">${esc(c.set)} #${esc(c.number)} · ${esc(c.rarity)}<br>
+    ${esc(i.variant)} · ${esc(i.cond)} · paid ${money(i.paid)} each · priced ${esc(c.day)}</p>
+    <p><b>${money(price(i))}</b> each · Cardmarket ${esc(c.eur ?? '—')} EUR</p><p>${sold(c)}</p>
+    <div class="row"><button data-a="-1">−</button><b style="text-align:center">${Number(i.qty)}</b><button data-a="1">+</button></div>
+    <button class="wide" data-a="remove">Remove card</button><button class="wide primary" data-a="close">Done</button>`;
+  $('sheet').onclick = ev => {
+    const a = ev.target.dataset.a;
+    if (!a) return;
+    if (a === 'remove' || (a === '-1' && i.qty === 1)) {
+      if (!confirm('Remove this card?')) return;
+      db.items = db.items.filter(x => x !== i);
+    } else if (a !== 'close') i.qty += Number(a);
+    save(); home(); $('sheet').close();
+  };
+  $('sheet').showModal();
+};
+
+async function search(text, num) {
+  const [n, total] = num.split('/').map(s => s.trim());
+  say('Searching...'); $('results').innerHTML = '';
+  try {
+    const queries = n ? [...new Set([n, n.replace(/^0+/, '') || '0', n.padStart(3, '0')])].map(x => 'localId=eq:' + encodeURIComponent(x))
+      : (text.match(/[A-Za-z']{3,}/g) || []).sort((a, b) => b.length - a.length).slice(0, 3).map(w => 'name=' + encodeURIComponent(w));
+    const found = new Map();
+    for (const q of queries) for (const c of await get('/cards?' + q)) found.set(c.id, c);
+    let list = await Promise.all([...found.values()].map(brief));
+    const same = list.filter(c => c.total === parseInt(total));
+    if (same.length) list = same;
+    const words = text.toLowerCase().match(/[a-z']{3,}/g) || [];
+    const score = c => words.filter(w => c.name.toLowerCase().includes(w)).length;
+    list.sort((a, b) => score(b) - score(a));
+    say(list.length ? 'Tap your card' : 'No match. Check the name or number.');
+    $('results').innerHTML = list.slice(0, 60).map(c => `<div class="tile" data-id="${esc(c.id)}">
+      <img src="${esc(c.image)}" alt=""><b>${esc(c.name)}</b>${esc(c.set)} #${esc(c.number)}</div>`).join('');
+  } catch (e) { say('Search failed: ' + e.message); }
+}
+$('find').onclick = () => search($('name').value, $('num').value);
+
+$('results').onclick = async e => {
+  const tile = e.target.closest('.tile');
+  if (!tile) return;
+  if (!db.cols.length) return say('Make a collection in Settings first');
+  say('Getting price...');
+  let c;
+  try { c = await card(tile.dataset.id); } catch (err) { return say(err.message); }
+  say('');
+  const vars = Object.keys(c.usd).length ? Object.keys(c.usd) : ['normal', 'holo', 'reverse'];
+  $('sheet').onclick = null;
+  $('sheet').innerHTML = `<h3>${esc(c.name)}</h3><p class="dim">${esc(c.set)} #${esc(c.number)} · ${esc(c.rarity)}</p>
+    <p>${vars.map(v => `${esc(v)}: <b>${money(c.usd[v])}</b>`).join('<br>')}</p><p>${sold(c)}</p>
+    <form method="dialog">
+    <select class="wide" id="fcol">${db.cols.map(x => `<option value="${esc(x.id)}" ${x.id === current ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+    <div class="row"><select id="fvar">${vars.map(v => `<option>${esc(v)}</option>`).join('')}</select>
+    <select id="fcond"><option>NM</option><option>LP</option><option>MP</option><option>HP</option><option>DMG</option></select></div>
+    <div class="row"><input id="fqty" type="number" inputmode="numeric" min="1" value="1">
+    <input id="fpaid" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Paid each $"></div>
+    <button class="wide primary" value="add">Add to collection</button><button class="wide" value="no">Cancel</button></form>`;
+  $('sheet').returnValue = '';
+  $('sheet').onclose = () => {
+    $('sheet').onclose = null;
+    if ($('sheet').returnValue !== 'add') return;
+    current = Number($('fcol').value);
+    db.cards[c.id] = c;
+    db.items.push({id:Date.now(), cid:current, cardId:c.id, variant:$('fvar').value, cond:$('fcond').value,
+      qty:Math.max(1, parseInt($('fqty').value) || 1), paid:Number($('fpaid').value) || 0});
+    save(); say('Added ' + c.name);
+  };
+  $('sheet').showModal();
+};
+
+// Photo framing: drag 4 corners, flatten the card, then (for grading) drag the border lines
+const W = 630, H = 880, pad = $('pad'), ctx = pad.getContext('2d');
+let mode, step, photo, pts, flat, lines, drag, picked = 0;
+let report = {};
+document.querySelectorAll('input[data-mode]').forEach(input => input.onchange = () => {
+  const file = input.files[0];
+  if (!file) return;
+  mode = input.dataset.mode;
+  input.value = '';
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    photo = document.createElement('canvas');
+    photo.width = img.width * k; photo.height = img.height * k;
+    photo.getContext('2d').drawImage(img, 0, 0, photo.width, photo.height);
+    URL.revokeObjectURL(img.src);
+    const x = photo.width * .15, y = photo.height * .15;
+    pts = [[x, y], [photo.width - x, y], [photo.width - x, photo.height - y], [x, photo.height - y]];
+    step = 'corners'; pad.width = photo.width; pad.height = photo.height;
+    show('frame'); frame();
+  };
+  img.onerror = () => say('That photo could not be opened');
+  img.src = URL.createObjectURL(file);
+});
+function frame() {
+  const corners = step === 'corners';
+  $('frameTitle').textContent = corners ? 'Mark the corners' : 'Mark the border';
+  $('frameHelp').textContent = corners ? 'Drag each dot onto a corner of the card.'
+    : 'Drag each line to where the outer border meets the artwork frame. Use the buttons for fine moves.';
+  $('next').textContent = corners ? 'Flatten card' : 'Measure';
+  $('nudge').hidden = $('skip').hidden = corners;
+  draw();
+}
+function draw() {
+  const unit = pad.width / 360;
+  if (step === 'corners') {
+    ctx.drawImage(photo, 0, 0);
+    ctx.strokeStyle = ctx.fillStyle = '#ffcb05'; ctx.lineWidth = 1.5 * unit;
+    ctx.beginPath(); pts.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](...p)); ctx.closePath(); ctx.stroke();
+    pts.forEach(p => { ctx.beginPath(); ctx.arc(p[0], p[1], 9 * unit, 0, 7); ctx.globalAlpha = .45; ctx.fill(); ctx.globalAlpha = 1; ctx.stroke(); });
+    if (drag != null) {
+      const [x, y] = pts[drag], r = 55 * unit, ox = x < pad.width / 2 ? pad.width - r - 8 : r + 8, oy = r + 8;
+      ctx.save(); ctx.beginPath(); ctx.arc(ox, oy, r, 0, 7); ctx.clip();
+      ctx.fillStyle = '#000'; ctx.fillRect(ox - r, oy - r, 2 * r, 2 * r);
+      ctx.drawImage(photo, x - r / 3, y - r / 3, r / 1.5, r / 1.5, ox - r, oy - r, 2 * r, 2 * r);
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(ox, oy, r, 0, 7); ctx.moveTo(ox - r, oy); ctx.lineTo(ox + r, oy); ctx.moveTo(ox, oy - r); ctx.lineTo(ox, oy + r); ctx.stroke();
+    }
+  } else {
+    ctx.drawImage(flat, 0, 0);
+    ctx.lineWidth = 2;
+    lines.forEach((v, i) => {
+      ctx.strokeStyle = i === picked ? '#ff2d95' : '#00e5ff';
+      ctx.beginPath();
+      if (i < 2) { ctx.moveTo(v, 0); ctx.lineTo(v, H); } else { ctx.moveTo(0, v); ctx.lineTo(W, v); }
+      ctx.stroke();
+    });
+  }
+}
+function pos(e) {
+  const r = pad.getBoundingClientRect(), k = pad.width / r.width;
+  return [Math.max(0, Math.min(pad.width, (e.clientX - r.left) * k)), Math.max(0, Math.min(pad.height, (e.clientY - r.top) * k))];
+}
+function move(e) {
+  const p = pos(e);
+  if (step === 'corners') pts[drag] = p;
+  else lines[drag] = Math.round(p[drag < 2 ? 0 : 1]);
+  draw();
+}
+pad.onpointerdown = e => {
+  const [x, y] = pos(e);
+  const dist = step === 'corners' ? pts.map(p => Math.hypot(p[0] - x, p[1] - y)) : lines.map((v, i) => Math.abs(v - (i < 2 ? x : y)));
+  drag = picked = dist.indexOf(Math.min(...dist));
+  pad.setPointerCapture(e.pointerId); move(e);
+};
+pad.onpointermove = e => { if (drag != null) move(e); };
+pad.onpointerup = pad.onpointercancel = () => { drag = null; draw(); };
+$('nudge').onclick = e => { if (e.target.dataset.d) { lines[picked] += Number(e.target.dataset.d); draw(); } };
+
+function solve(m) {
+  const n = m.length;
+  for (let c = 0; c < n; c++) {
+    let best = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[best][c])) best = r;
+    [m[c], m[best]] = [m[best], m[c]];
+    for (let r = 0; r < n; r++) if (r !== c) {
+      const f = m[r][c] / m[c][c];
+      for (let k = c; k <= n; k++) m[r][k] -= f * m[c][k];
+    }
+  }
+  return m.map((row, i) => row[n] / row[i]);
+}
+function flatten() {
+  const rows = [];
+  [[0, 0], [W, 0], [W, H], [0, H]].forEach(([x, y], i) => {
+    const [u, v] = pts[i];
+    rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  });
+  const [a, b, c, d, e, f, g, h] = solve(rows);
+  const src = photo.getContext('2d').getImageData(0, 0, photo.width, photo.height);
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const o = out.getContext('2d'), dst = o.createImageData(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const w = g * x + h * y + 1;
+    const sx = Math.max(0, Math.min(src.width - 1, Math.round((a * x + b * y + c) / w)));
+    const sy = Math.max(0, Math.min(src.height - 1, Math.round((d * x + e * y + f) / w)));
+    const s = (sy * src.width + sx) * 4, t = (y * W + x) * 4;
+    for (let k = 0; k < 4; k++) dst.data[t + k] = src.data[s + k];
+  }
+  o.putImageData(dst, 0, 0);
+  return out;
+}
+$('cancel').onclick = () => show(mode === 'scan' ? 'add' : 'grade');
+$('next').onclick = () => {
+  if (step === 'corners') {
+    flat = flatten();
+    if (mode === 'scan') return read();
+    step = 'lines'; pad.width = W; pad.height = H; lines = [35, W - 35, 35, H - 35]; picked = 0;
+    frame();
+  } else {
+    const [l, r, t, b] = [lines[0], W - lines[1], lines[2], H - lines[3]];
+    if (Math.min(l, r, t, b) <= 0 || lines[0] >= lines[1] || lines[2] >= lines[3]) return say('Each line needs to sit inside the card, on its own side');
+    finish({lr:split(l, r), tb:split(t, b)});
+  }
+};
+$('skip').onclick = () => finish({});
+function finish(centering) {
+  report[mode] = {...centering, corners:[[0, 0], [W - 110, 0], [0, H - 110], [W - 110, H - 110]].map(([x, y]) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 330;
+    c.getContext('2d').drawImage(flat, x, y, 110, 110, 0, 0, 330, 330);
+    return c.toDataURL('image/jpeg', .9);
+  })};
+  show('grade'); results();
+}
+
+async function read() {
+  show('add'); say('Reading card (first time is slow)...');
+  const strip = (top, height) => {
+    const o = document.createElement('canvas');
+    o.width = 1400; o.height = Math.round(1400 * H * height / W);
+    const g = o.getContext('2d');
+    g.filter = 'grayscale(1) contrast(1.6)';
+    g.drawImage(flat, 0, H * top, W, H * height, 0, 0, o.width, o.height);
+    return o;
+  };
+  let worker;
+  try {
+    worker = await Tesseract.createWorker('eng');
+    const name = (await worker.recognize(strip(.02, .12))).data.text;
+    await worker.setParameters({tessedit_pageseg_mode:'11'});
+    const foot = (await worker.recognize(strip(.87, .13))).data.text;
+    const m = foot.match(/(\d{1,3})\s*\/\s*(\d{1,3})/);
+    $('name').value = name.replace(/[^A-Za-z' \n-]/g, '').trim().split('\n')[0];
+    $('num').value = m ? m[1] + '/' + m[2] : '';
+    await search(name, $('num').value);
+  } catch (e) { say('Could not read the card. Type the name or number instead.'); }
+  finally { if (worker) await worker.terminate(); }
+}
+
+// Grading: the estimate is capped by the weakest of centering, corners, edges and surface
+const split = (a, b) => Math.round(Math.max(a, b) / (a + b) * 100);
+const LIMITS = {front:[[10, 55], [9, 60], [8, 65], [7, 70], [6, 80], [5, 85]], back:[[10, 75], [9, 90]]};
+const centerCap = (side, s) => s?.lr ? (LIMITS[side].find(([, max]) => Math.max(s.lr, s.tb) <= max)?.[0] ?? 4) : 10;
+const CHECKS = {
+  Corners:[['Sharp, no white', 10], ['One tiny white tip', 9], ['Slight wear on a few', 7], ['Rounded or bent', 4]],
+  Edges:[['Clean', 10], ['One or two tiny specks', 9], ['Visible whitening', 7], ['Chipped or torn', 4]],
+  Surface:[['Flawless under angled light', 10], ['Faint line or print dot', 9], ['Visible scratches', 7], ['Dent or stain', 4], ['Creased', 3]]
+};
+let answers = {};
+function results() {
+  const sides = ['front', 'back'].filter(s => report[s]);
+  $('report').innerHTML = sides.map(s => `<h3>${s === 'front' ? 'Front' : 'Back'}</h3>
+    <p>${report[s].lr ? `Left/right <b>${report[s].lr}/${100 - report[s].lr}</b> · Top/bottom <b>${report[s].tb}/${100 - report[s].tb}</b>` : 'Centering not measured'}</p>
+    <div class="crops">${report[s].corners.map(u => `<img class="tile" style="width:100%" src="${u}" alt="corner">`).join('')}</div>`).join('')
+    + '<h3>Check the card in hand (both sides)</h3>'
+    + Object.entries(CHECKS).map(([k, opts]) => `<label class="dim">${k}</label><select class="wide" data-check="${k}"><option value="">Choose...</option>${
+      opts.map(([t, g]) => `<option value="${g}" ${answers[k] == g ? 'selected' : ''}>${t}</option>`).join('')}</select>`).join('')
+    + '<div id="verdict"></div><button class="wide" id="reset">Start a new card</button>';
+  $('reset').onclick = () => { report = {}; answers = {}; $('report').innerHTML = ''; };
+  verdict();
+}
+$('report').onchange = e => { if (e.target.dataset.check) { answers[e.target.dataset.check] = Number(e.target.value); verdict(); } };
+function verdict() {
+  if (Object.keys(CHECKS).some(k => !answers[k])) return $('verdict').innerHTML = '<p class="dim">Answer all three to get an estimate.</p>';
+  const caps = {...answers};
+  if (report.front?.lr) caps['Front centering'] = centerCap('front', report.front);
+  if (report.back?.lr) caps['Back centering'] = centerCap('back', report.back);
+  const top = Math.min(...Object.values(caps));
+  const label = top === 10 ? 'PSA 9–10' : `PSA ${top - 1}–${top}`;
+  const missing = ['front', 'back'].filter(s => !report[s]?.lr);
+  $('verdict').innerHTML = `<div class="hero"><span class="dim">Estimated range</span><div class="score">${label}</div>
+    <span class="dim">Held back by: ${top === 10 ? 'nothing found' : Object.keys(caps).filter(k => caps[k] === top).join(', ')}
+    ${missing.length ? `<br>${missing.join(' and ')} centering not measured` : ''}<br>A photo estimate, not an official grade.</span></div>
+    ${db.items.length ? `<select class="wide" id="attach"><option value="">Save to a card in your collection...</option>${
+      db.items.map(i => `<option value="${esc(i.id)}">${esc(db.cards[i.cardId].name)} #${esc(db.cards[i.cardId].number)} (${esc(i.variant)})</option>`).join('')}</select>` : ''}`;
+  if ($('attach')) $('attach').onchange = e => {
+    const item = db.items.find(i => i.id == e.target.value);
+    if (item) { item.grade = 'Est. ' + label; save(); say('Saved'); }
+  };
+}
+
+$('newcol').onclick = () => {
+  const name = prompt('Collection name')?.trim();
+  if (!name) return;
+  current = Date.now(); db.cols.push({id:current, name}); save(); show('home');
+};
+$('rencol').onclick = () => {
+  const col = db.cols.find(c => c.id === current), name = col && prompt('New name', col.name)?.trim();
+  if (name) { col.name = name; save(); show('home'); }
+};
+$('delcol').onclick = () => {
+  const col = db.cols.find(c => c.id === current);
+  if (!col || !confirm(`Delete "${col.name}" and its cards?`)) return;
+  db.cols = db.cols.filter(c => c !== col);
+  db.items = db.items.filter(i => i.cid !== col.id);
+  current = db.cols[0]?.id; save(); show('home');
+};
+async function send(name, text, type) {
+  const file = new File([text], name, {type});
+  if (navigator.canShare?.({files:[file]})) return navigator.share({files:[file]}).catch(() => {});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = name; a.click();
+}
+$('backup').onclick = () => send(`cardvault-${today()}.json`, JSON.stringify(db), 'application/json');
+$('csv').onclick = () => {
+  const cell = v => '"' + String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
+  const rows = [['name', 'set', 'number', 'variant', 'condition', 'qty', 'paid', 'price', 'grade estimate']]
+    .concat(mine().map(i => { const c = db.cards[i.cardId]; return [c.name, c.set, c.number, i.variant, i.cond, i.qty, i.paid, price(i), i.grade]; }));
+  send('collection.csv', rows.map(r => r.map(cell).join(',')).join('\n'), 'text/csv');
+};
+$('restore').onchange = async e => {
+  try {
+    const data = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(data.cols) || !Array.isArray(data.items) || !data.cards) throw new Error();
+    if (!confirm('Replace everything on this device with the backup?')) return;
+    db = data; current = db.cols[0]?.id; save(); show('home');
+  } catch (err) { say('That is not a CardVault backup'); }
+  e.target.value = '';
+};
+show('home');
+</script>
+</html>
